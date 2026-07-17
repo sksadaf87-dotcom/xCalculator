@@ -1,0 +1,1119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no"/>
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <meta name="theme-color" content="#000000" />
+    <title>Magic Calculator</title>
+    <style>
+        :root{
+          --bg:#000;
+          --fg:#fff;
+          --muted:#9aa0a6;
+          --num:#333333;
+          --func:#a5a5a5;
+          --func-fg:#000000;
+          --accent:#ff9500;
+          --ring:rgba(255,255,255,0.15);
+          --icon-bg:rgba(255,255,255,0.08);
+        }
+
+        *{box-sizing:border-box}
+
+        html, body{
+          position:fixed;
+          inset:0;
+          margin:0;
+          padding:0;
+          width:100%;
+          height:100%;
+          background:var(--bg);
+          overflow:hidden;
+          overscroll-behavior:none;
+        }
+
+        body{
+          font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display",Helvetica,Arial,sans-serif;
+          display:flex;
+          justify-content:center;
+          align-items:center;
+          color-scheme:dark;
+          -webkit-tap-highlight-color:transparent;
+          -webkit-touch-callout:none;
+          -webkit-user-select:none;
+          user-select:none;
+          touch-action:manipulation;
+        }
+
+        .calculator{
+          width:100%;
+          max-width:480px;
+          height:100%;
+          max-height:900px;
+          display:flex;
+          flex-direction:column;
+          padding:calc(10px + env(safe-area-inset-top)) 14px calc(14px + env(safe-area-inset-bottom));
+          overflow:hidden;
+          touch-action:none;
+        }
+
+        .top-bar{
+          display:flex;
+          justify-content:space-between;
+          align-items:center;
+          color:#fff;
+          margin-bottom:6px;
+          position: relative;
+          flex-shrink:0;
+          touch-action:none;
+        }
+
+        .icon{
+          font-size:19px;
+          font-weight:500;
+          display:inline-flex;
+          justify-content:center;
+          align-items:center;
+          width:38px;
+          height:38px;
+          min-width:38px;
+          border-radius:50%;
+          background:var(--icon-bg);
+          color:#fff;
+          cursor:pointer;
+          transition:background .15s, transform .1s;
+          -webkit-touch-callout:none;
+          -webkit-user-select:none;
+          user-select:none;
+          touch-action:none;
+        }
+        .icon.pressed{
+          background:rgba(255,255,255,0.18);
+          transform:scale(.92);
+        }
+        .icon svg{ width:18px; height:18px; pointer-events:none; }
+
+        .display{
+          color:#fff;
+          text-align:right;
+          flex-grow:1;
+          display:flex;
+          flex-direction:column;
+          justify-content:flex-end;
+          padding:6px 6px 14px;
+          position:relative;
+          min-height:0;
+          touch-action:none;
+        }
+
+        .expression{
+          font-size:clamp(48px, 15vw, 92px);
+          font-weight:300;
+          display:flex;
+          justify-content:flex-end;
+          align-items:center;
+          overflow-x:auto;
+          transition:opacity .2s ease;
+          scrollbar-width:none;
+          line-height:1;
+          letter-spacing:-1px;
+          /* scrolling is driven manually by JS (see touchmove handler below),
+             so we opt this out of native touch gestures entirely */
+          touch-action:none;
+        }
+        .expression::-webkit-scrollbar{display:none}
+
+        .cursor{
+          width:2px;
+          height:0.75em;
+          background:#fff;
+          margin-left:3px;
+          animation:blink 1s infinite;
+          flex-shrink:0;
+        }
+        @keyframes blink{50%{opacity:0}}
+
+        /* Live preview removed: real iPhone Calculator shows a single line only */
+        .result{
+          display:none;
+        }
+
+        .buttons{
+          display:grid;
+          grid-template-columns:repeat(4,1fr);
+          gap:clamp(8px, 2.6vw, 14px);
+          flex-shrink:0;
+          touch-action:none;
+        }
+
+        button{
+          border:none;
+          border-radius:50%;
+          font-size:clamp(22px, 8vw, 36px);
+          font-weight:400;
+          padding:0;
+          width:100%;
+          aspect-ratio:1/1;
+          /* touch-action:none (not "manipulation") so Chrome iOS can't
+             hand this touch off to its own pull-to-refresh / edge-swipe
+             gesture recognizers mid long-press — see bindLongPress notes */
+          touch-action:none;
+          transition:filter .15s, transform .08s, opacity .2s;
+          color:#fff;
+          -webkit-user-select:none;
+          user-select:none;
+          -webkit-touch-callout:none;
+          display:flex;
+          align-items:center;
+          justify-content:center;
+          font-family:inherit;
+        }
+        button:active,
+        button.pressed{
+          transform:scale(.92);
+          filter:brightness(1.25);
+        }
+
+        .num{background:var(--num); color:#fff; font-weight:400;}
+        .func{background:var(--func); color:var(--func-fg); font-weight:500;}
+        .equal{background:var(--accent); font-size:clamp(24px, 8vw, 38px); font-weight:400;}
+
+        button[data-val="+"],
+        button[data-val="-"],
+        button[data-val="×"],
+        button[data-val="÷"] {
+          background:var(--accent);
+          color:#fff;
+          font-weight:400;
+        }
+
+        .sheet{
+          position:fixed;
+          inset:0;
+          display:none;
+          place-items:end center;
+          background:rgba(0,0,0,.35);
+          backdrop-filter:blur(2px);
+          z-index:50;
+          overscroll-behavior:contain;
+        }
+        .sheet.open{display:grid}
+
+        .sheet-card{
+          width:100%;
+          max-width:420px;
+          background:#111;
+          color:#eee;
+          border-radius:18px 18px 0 0;
+          padding:18px 16px calc(22px + env(safe-area-inset-bottom));
+          box-shadow:0 -12px 40px rgba(0,0,0,.5);
+          border:1px solid rgba(255,255,255,.06);
+          max-height:85vh;
+          overflow-y:auto;
+          -webkit-overflow-scrolling:touch;
+          touch-action:pan-y;
+        }
+
+        .sheet-head{
+          display:flex;
+          justify-content:space-between;
+          align-items:center;
+          margin-bottom:10px;
+        }
+        .sheet-title{font-size:18px;font-weight:600}
+
+        .field{
+          display:grid;
+          grid-template-columns:1fr auto;
+          gap:10px;
+          align-items:center;
+          margin:8px 0 12px;
+        }
+        .field label{
+          color:var(--muted);
+          font-size:13px;
+        }
+        .field input{
+          width:100%;
+          font-size:18px;
+          padding:12px 14px;
+          border-radius:12px;
+          border:1px solid rgba(255,255,255,.08);
+          background:#0b0b0b;
+          color:#fff;
+          outline:none;
+          box-shadow:inset 0 0 0 1px transparent;
+          transition:box-shadow .2s,border-color .2s;
+          -webkit-user-select:text;
+          user-select:text;
+          touch-action:manipulation;
+        }
+        .field input:focus{
+          border-color:var(--ring);
+          box-shadow:0 0 0 6px var(--ring);
+        }
+
+        .row{
+          display:flex;
+          gap:10px;
+          margin-top:8px;
+          flex-wrap:wrap;
+        }
+        .chip{
+          padding:8px 12px;
+          background:#191919;
+          border:1px solid rgba(255,255,255,.06);
+          border-radius:999px;
+          font-size:14px;
+          cursor:pointer;
+          user-select:none;
+          -webkit-touch-callout:none;
+          touch-action:none;
+        }
+        .chip.pressed{transform:scale(.98)}
+
+        .sheet-actions{
+          display:flex;
+          gap:10px;
+          margin-top:14px;
+        }
+        .btn{
+          flex:1;
+          padding:12px 14px;
+          border-radius:12px;
+          font-size:16px;
+          border:1px solid rgba(255,255,255,.08);
+          background:#0e0e0e;
+          color:#fff;
+          touch-action:none;
+        }
+        .btn.primary{
+          background:var(--accent);
+          border:none;
+          color:#000;
+          font-weight:700;
+        }
+
+        .magic-overlay{
+          position:fixed;
+          inset:0;
+          display:none;
+          z-index:40;
+          touch-action:none;
+        }
+        .magic-overlay.armed{display:block}
+
+        .blocked{pointer-events:none;}
+        .buttons.await-eq{pointer-events:none;}
+        .buttons.await-eq [data-role="eq"]{pointer-events:auto;}
+
+        .history-list {
+          max-height: 300px;
+          overflow-y: auto;
+          padding-right: 4px;
+          -webkit-overflow-scrolling:touch;
+          touch-action:pan-y;
+          overscroll-behavior:contain;
+        }
+        .history-item {
+          padding: 10px 0;
+          border-bottom: 1px solid rgba(255,255,255,0.06);
+          font-size: 16px;
+          color: #fff;
+        }
+        .history-item:last-child { border-bottom: none; }
+        .history-item .expr { color: var(--muted); font-size: 14px; }
+        .history-item .res { font-weight: bold; font-size: 16px; }
+
+        @media (max-width: 340px){
+          .calculator{ padding-left:10px; padding-right:10px; }
+        }
+    </style>
+</head>
+<body>
+<div class="calculator" id="calcRoot">
+    <div class="top-bar">
+        <span class="icon" id="exitBtn">⛶</span>
+        <span class="icon" id="historyBtn" aria-label="History">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="4" y="2" width="16" height="20" rx="3"/>
+                <line x1="7" y1="6" x2="17" y2="6"/>
+                <circle cx="7.5" cy="11" r="1"/>
+                <circle cx="12" cy="11" r="1"/>
+                <circle cx="16.5" cy="11" r="1"/>
+                <circle cx="7.5" cy="15" r="1"/>
+                <circle cx="12" cy="15" r="1"/>
+                <circle cx="16.5" cy="15" r="1"/>
+                <circle cx="7.5" cy="19" r="1"/>
+                <circle cx="12" cy="19" r="1"/>
+                <circle cx="16.5" cy="19" r="1"/>
+            </svg>
+        </span>
+    </div>
+
+    <div class="display">
+        <div class="expression" id="expression">
+            <span id="input">0</span>
+            <div class="cursor"></div>
+        </div>
+        <div class="result" id="result">0</div>
+    </div>
+
+    <div class="buttons" id="buttons">
+        <button class="func" id="acBtn" data-role="ac">AC</button>
+        <button class="func" data-val="%">%</button>
+        <button class="func" data-role="del">⌫</button>
+        <button class="equal" data-val="÷">÷</button>
+        <button class="num" data-val="7">7</button>
+        <button class="num" data-val="8">8</button>
+        <button class="num" data-val="9">9</button>
+        <button class="equal" data-val="×">×</button>
+        <button class="num" data-val="4">4</button>
+        <button class="num" data-val="5">5</button>
+        <button class="num" data-val="6">6</button>
+        <button class="equal" data-val="-">−</button>
+        <button class="num" data-val="1">1</button>
+        <button class="num" data-val="2">2</button>
+        <button class="num" data-val="3">3</button>
+        <button class="equal" data-val="+">+</button>
+        <button class="num" data-val="00">00</button>
+        <button class="num" data-val="0">0</button>
+        <button class="num" data-val=".">.</button>
+        <button class="equal" data-role="eq">=</button>
+    </div>
+</div>
+
+<!-- Magic Mode Sheet -->
+<div class="sheet" id="sheet">
+    <div class="sheet-card">
+        <div class="sheet-head">
+            <div class="sheet-title">Magic Mode Settings</div>
+            <span class="icon" id="closeSheet">✕</span>
+        </div>
+        <div class="field">
+            <div>
+                <label for="forceTotal">Force total</label>
+                <input type="number" id="forceTotal" placeholder="1500"/>
+            </div>
+            <div class="row">
+                <div class="chip" data-preset="500">+500</div>
+                <div class="chip" data-preset="1000">+1000</div>
+                <div class="chip" data-preset="1500">+1500</div>
+            </div>
+        </div>
+        <div class="field">
+            <div>
+                <label for="spectators">Spectator count</label>
+                <input type="number" id="spectators" placeholder="4"/>
+            </div>
+            <div class="row">
+                <div class="chip" data-spec="2">2</div>
+                <div class="chip" data-spec="3">3</div>
+                <div class="chip" data-spec="4">4</div>
+                <div class="chip" data-spec="5">5</div>
+            </div>
+        </div>
+        <div class="sheet-actions">
+            <button class="btn" id="cancelMagic">Cancel</button>
+            <button class="btn primary" id="saveMagic">Save</button>
+        </div>
+    </div>
+</div>
+
+<!-- History Sheet -->
+<div class="sheet" id="historySheet">
+    <div class="sheet-card">
+        <div class="sheet-head">
+            <div class="sheet-title">Calculation History</div>
+            <span class="icon" id="closeHistory">✕</span>
+        </div>
+        <div class="history-list" id="historyList"></div>
+    </div>
+</div>
+
+<div class="magic-overlay" id="magicOverlay"></div>
+
+<script>
+    // Elements
+    const inputField = document.getElementById("input");
+    const resultField = document.getElementById("result");
+    const exprWrap = document.getElementById("expression");
+    const buttons = document.getElementById("buttons");
+    const acBtn = document.getElementById("acBtn");
+    const sheet = document.getElementById("sheet");
+    const closeSheet = document.getElementById("closeSheet");
+    const saveMagic = document.getElementById("saveMagic");
+    const cancelMagic = document.getElementById("cancelMagic");
+    const forceTotalInput = document.getElementById("forceTotal");
+    const spectatorsInput = document.getElementById("spectators");
+    const magicOverlay = document.getElementById("magicOverlay");
+    const eqBtn = document.querySelector('[data-role="eq"]');
+
+    const historyBtn = document.getElementById("historyBtn");
+    const historySheet = document.getElementById("historySheet");
+    const historyListEl = document.getElementById("historyList");
+    const closeHistory = document.getElementById("closeHistory");
+
+    // State
+    let expression = "";
+    let magicArmed = false;
+    let forceTotal = 0;
+    let totalSpectators = 0;
+    let plusCount = 0;
+    let lastNumberInserted = false;
+    let awaitingEq = false;
+    let userScrolled = false;
+    let historyList = [];
+    // Every browser (touch AND mouse) fires a normal "click" right after
+    // touchend/mouseup, even when that touchend/mouseup ends a long-press.
+    // bindLongPress sets this flag the instant a hold fires so the very
+    // next click on the same element can be swallowed instead of also
+    // running the button's regular tap action.
+    let suppressNextClick = false;
+
+    function haptic(ms = 15) {
+      try { navigator.vibrate(ms); } catch {}
+    }
+
+    function sanitize(expr) {
+      return expr.replace(/[^0-9+\-*/.%÷×√π()]/g, "").replace(/\b0+(?=\d)/g, "");
+    }
+
+    function safeEvaluate(expr) {
+      const safe = sanitize(expr)
+        .replace(/÷/g, "/")
+        .replace(/×/g, "*")
+        .replace(/%/g, "/100")
+        .replace(/√(\d+(\.\d+)?)/g, "Math.sqrt($1)")
+        .replace(/√\(/g, "Math.sqrt(")
+        .replace(/π/g, "Math.PI");
+      if (!safe) return 0;
+      try { return Function('"use strict";return (' + safe + ')')(); } catch { return NaN; }
+    }
+
+    function formatNumber(num) {
+      if (typeof num !== "number" || !isFinite(num)) {
+        return num > 0 ? "999999999999999" : "-999999999999999";
+      }
+      const str = num.toPrecision(15);
+      const clean = Number(str);
+      return clean.toLocaleString("en-US", {
+        maximumFractionDigits: 15,
+        useGrouping: false
+      });
+    }
+
+    function adjustFontSize(el, minSize = 20) {
+      // Reset to the CSS-defined size first (the large clamp() value used
+      // for "0" on first load) instead of hardcoding a smaller max — this
+      // is what kept shrinking the display the moment the user typed.
+      el.style.fontSize = "";
+      let size = parseFloat(getComputedStyle(el).fontSize);
+      // Only shrink if the number is actually wider than the visible
+      // display area (exprWrap), i.e. it would otherwise overflow.
+      while (el.scrollWidth > exprWrap.clientWidth && size > minSize) {
+        size -= 1;
+        el.style.fontSize = size + "px";
+      }
+    }
+
+    function setExpression(text) {
+      expression = text;
+      inputField.textContent = text || "0";
+      updateResult();
+      adjustFontSize(inputField, 20);
+      if (!userScrolled) {
+        setTimeout(() => { exprWrap.scrollLeft = exprWrap.scrollWidth; }, 0);
+      }
+    }
+
+    exprWrap.addEventListener("scroll", () => {
+      if (exprWrap.scrollLeft < exprWrap.scrollWidth - exprWrap.clientWidth) {
+        userScrolled = true;
+      } else {
+        userScrolled = false;
+      }
+    });
+
+    let isTouching = false;
+    let startX = 0;
+    let scrollStart = 0;
+
+    exprWrap.addEventListener("touchstart", (e) => {
+      if (e.touches.length !== 1) return;
+      isTouching = true;
+      startX = e.touches[0].pageX;
+      scrollStart = exprWrap.scrollLeft;
+      exprWrap.style.justifyContent = "flex-start";
+    }, { passive: true });
+
+    exprWrap.addEventListener("touchmove", (e) => {
+      if (!isTouching) return;
+      const dx = e.touches[0].pageX - startX;
+      exprWrap.scrollLeft = scrollStart - dx;
+      userScrolled = true;
+    }, { passive: true });
+
+    exprWrap.addEventListener("touchend", () => {
+      isTouching = false;
+      setTimeout(() => { exprWrap.style.justifyContent = "flex-end"; }, 0);
+    });
+
+    function trimmed(expr) {
+      return (expr || "").replace(/[\+\-\*\/.\"]+$/g, "");
+    }
+
+    function updateResult() {
+      let t = trimmed(expression);
+      if (!t || /[+\-×÷]$/.test(expression)) t = expression.slice(0, -1);
+      const r = safeEvaluate(t);
+      resultField.textContent = isNaN(r) ? "0" : formatNumber(r);
+    }
+
+    function append(val) {
+      if (magicOverlay.classList.contains("armed") && !lastNumberInserted) return;
+      if (awaitingEq) return;
+      haptic();
+      if (expression === "0") expression = "";
+      if (/[+\-×÷]$/.test(expression) && /[+\-×÷]/.test(val)) {
+        expression = expression.slice(0, -1) + val;
+      } else {
+        expression += val;
+      }
+      inputField.textContent = expression;
+      updateResult();
+      adjustFontSize(inputField, 20);
+      if (!userScrolled) {
+        setTimeout(() => { exprWrap.scrollLeft = exprWrap.scrollWidth; }, 0);
+      }
+      if (exprWrap.scrollLeft >= exprWrap.scrollWidth - exprWrap.clientWidth) {
+        userScrolled = false;
+      }
+      if (magicArmed && val === "+" && /\d$/.test(expression.slice(0, -1))) {
+        plusCount = Math.min(plusCount + 1, Math.max(0, totalSpectators - 1));
+        if (plusCount >= totalSpectators - 1 && !lastNumberInserted) {
+          armLastOverlay();
+        }
+      }
+    }
+
+    function clearAll() {
+      haptic();
+      setExpression("");
+      resultField.textContent = "0";
+      disarmLastOverlay();
+      lastNumberInserted = false;
+      awaitingEq = false;
+      buttons.classList.remove("await-eq");
+    }
+
+    function delChar() {
+      if (magicOverlay.classList.contains("armed") && !lastNumberInserted) return;
+      if (awaitingEq) return;
+      haptic();
+      expression = expression.slice(0, -1);
+      inputField.textContent = expression || "0";
+      updateResult();
+      adjustFontSize(inputField, 20);
+      if (!userScrolled) {
+        setTimeout(() => { exprWrap.scrollLeft = exprWrap.scrollWidth; }, 0);
+      }
+    }
+
+    function calculate() {
+      haptic();
+      const originalExpr = trimmed(expression);
+      const r = (magicArmed && awaitingEq) ? forceTotal : safeEvaluate(expression);
+      let formatted = isNaN(r) ? "Error" : formatNumber(r);
+
+      if (!isNaN(r) && isFinite(r)) {
+        let str = r.toString();
+        if (str.includes("e")) {
+          str = str.slice(0, 13);
+        } else {
+          let digits = str.replace("-", "").replace(".", "");
+          if (digits.length > 13) {
+            let needed = 13 - (str.includes(".") ? 1 : 0) - (str.startsWith("-") ? 1 : 0);
+            let cut = str.replace("-", "").slice(0, needed + (str.includes(".") ? 1 : 0));
+            str = (r < 0 ? "-" : "") + cut;
+          }
+        }
+        formatted = str;
+      } else if (!isFinite(r)) {
+        formatted = String(r).slice(0, 13);
+      }
+
+      resultField.classList.add("move-up");
+      setTimeout(() => {
+        resultField.classList.remove("move-up");
+        resultField.textContent = "0";
+      }, 350);
+
+      expression = formatted;
+      inputField.textContent = formatted;
+      resultField.textContent = formatted;
+      adjustFontSize(inputField, 20);
+      if (!userScrolled) {
+        setTimeout(() => { exprWrap.scrollLeft = exprWrap.scrollWidth; }, 0);
+      }
+      resetMagicState();
+      saveHistory(originalExpr, formatted);
+    }
+
+    function resetMagicState() {
+      magicArmed = false;
+      plusCount = 0;
+      lastNumberInserted = false;
+      awaitingEq = false;
+      disarmLastOverlay();
+      buttons.classList.remove("await-eq");
+    }
+
+    function blinkAC() {
+      acBtn.animate([
+        { backgroundColor: 'var(--func)' },
+        { backgroundColor: 'var(--accent)' },
+        { backgroundColor: 'var(--func)' }
+      ], { duration: 600, iterations: 1 });
+    }
+
+    function armMagicMode() {
+      if (!forceTotal || !totalSpectators || totalSpectators < 2) return;
+      magicArmed = true;
+      plusCount = 0;
+      lastNumberInserted = false;
+      awaitingEq = false;
+      blinkAC();
+    }
+
+    function armLastOverlay() {
+      magicOverlay.classList.add("armed");
+      buttons.classList.add("blocked");
+    }
+
+    function disarmLastOverlay() {
+      magicOverlay.classList.remove("armed");
+      buttons.classList.remove("blocked");
+    }
+
+    function revealMagicNumber() {
+      if (!magicArmed || lastNumberInserted) return;
+      haptic(30);
+      const partial = safeEvaluate(trimmed(expression));
+      const current = Number.isFinite(partial) ? partial : 0;
+      const neededRaw = forceTotal - current;
+      if (expression !== "" && !/[+\-×÷]$/.test(expression)) expression += "+";
+      const needed = Math.abs(neededRaw - Math.round(neededRaw)) < 1e-9
+        ? String(Math.round(neededRaw))
+        : String(Number(neededRaw.toFixed(6)));
+      expression += needed;
+      inputField.textContent = expression;
+      resultField.textContent = formatNumber(forceTotal);
+      lastNumberInserted = true;
+      disarmLastOverlay();
+      awaitingEq = true;
+      buttons.classList.add("await-eq");
+    }
+
+    // Keyboard
+    document.addEventListener("keydown", (e) => {
+      if (magicOverlay.classList.contains("armed") && !lastNumberInserted) return;
+      if (awaitingEq && e.key !== "Enter" && e.key !== "=") return;
+      const map = { "/": "÷", "*": "×" };
+      if (!isNaN(e.key) || ".+-*/%".includes(e.key)) append(map[e.key] || e.key);
+      if (e.key === "Enter" || e.key === "=") calculate();
+      if (e.key === "Backspace") delChar();
+    });
+
+    /* ===================================================================
+       Unified cross-platform input helpers.
+       iOS Safari/Chrome are far more reliable with native Touch Events
+       than Pointer Events, so every tap/long-press below is driven by
+       touchstart/touchend with a mouse fallback, guarded so touch never
+       double-fires as a synthetic mouse event.
+    =================================================================== */
+    let lastTouchTime = 0;
+    function markTouch() { lastTouchTime = Date.now(); }
+    function isGhostMouse() { return Date.now() - lastTouchTime < 800; }
+
+    function bindTap(el, handler) {
+      let moved = false;
+      let sx = 0, sy = 0;
+
+      function down(x, y) { moved = false; sx = x; sy = y; }
+      function move(x, y) { if (Math.abs(x - sx) > 10 || Math.abs(y - sy) > 10) moved = true; }
+      function up(e) { if (!moved) handler(e); }
+
+      el.addEventListener("touchstart", (e) => {
+        markTouch();
+        const t = e.touches[0];
+        down(t.clientX, t.clientY);
+      }, { passive: true });
+      // passive:false + preventDefault here (touchmove only, never touchstart)
+      // stops Chrome iOS from converting the gesture into a scroll / pull-to-
+      // refresh mid-tap, without blocking the synthetic click that still
+      // needs to fire for elements that rely on it.
+      el.addEventListener("touchmove", (e) => {
+        const t = e.touches[0];
+        move(t.clientX, t.clientY);
+        if (e.cancelable) e.preventDefault();
+      }, { passive: false });
+      el.addEventListener("touchend", (e) => { up(e); }, { passive: true });
+
+      el.addEventListener("mousedown", (e) => {
+        if (isGhostMouse()) return;
+        down(e.clientX, e.clientY);
+      });
+      el.addEventListener("mouseup", (e) => {
+        if (isGhostMouse()) return;
+        up(e);
+      });
+    }
+
+    function bindLongPress(el, onHold, holdMs = 650) {
+      let timer = null;
+      let sx = 0, sy = 0;
+
+      function start(x, y) {
+        sx = x; sy = y;
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = null;
+          // The touchend/mouseup that ends this hold is about to produce
+          // a native click on the same element; mark it so the delegated
+          // click handler ignores it. Auto-clears shortly after in case
+          // the click never arrives (e.g. the hold ends in touchcancel).
+          suppressNextClick = true;
+          setTimeout(() => { suppressNextClick = false; }, 400);
+          onHold();
+        }, holdMs);
+      }
+      function move(x, y) {
+        if (timer === null) return;
+        if (Math.abs(x - sx) > 10 || Math.abs(y - sy) > 10) cancel();
+      }
+      function cancel() { clearTimeout(timer); timer = null; }
+
+      el.addEventListener("touchstart", (e) => {
+        markTouch();
+        const t = e.touches[0];
+        start(t.clientX, t.clientY);
+      }, { passive: true });
+      // Root cause of the Chrome iOS "Magic won't arm" bug: Chrome for iOS
+      // runs extra system gesture recognizers (pull-to-refresh, edge-swipe
+      // navigation) that can claim a sustained touch and fire touchcancel
+      // before our 650ms timer completes — Safari iOS is more lenient here.
+      // touch-action:none (in CSS) plus preventDefault on touchmove while a
+      // hold is active tells Chrome iOS definitively "this touch is mine",
+      // so our timer is allowed to run to completion uninterrupted.
+      el.addEventListener("touchmove", (e) => {
+        const t = e.touches[0];
+        move(t.clientX, t.clientY);
+        if (timer !== null && e.cancelable) e.preventDefault();
+      }, { passive: false });
+      el.addEventListener("touchend", cancel, { passive: true });
+      el.addEventListener("touchcancel", cancel, { passive: true });
+
+      el.addEventListener("mousedown", (e) => {
+        if (isGhostMouse()) return;
+        start(e.clientX, e.clientY);
+      });
+      el.addEventListener("mousemove", (e) => {
+        if (isGhostMouse()) return;
+        move(e.clientX, e.clientY);
+      });
+      el.addEventListener("mouseup", (e) => {
+        if (isGhostMouse()) return;
+        cancel();
+      });
+      el.addEventListener("mouseleave", (e) => {
+        if (isGhostMouse()) return;
+        cancel();
+      });
+
+      return { cancel };
+    }
+
+    // Magic overlay tap
+    bindTap(magicOverlay, revealMagicNumber);
+
+    /* Button presses (digits, operators, AC, DEL, =)
+       Native click stays the source of truth (same as desktop) —
+       touchstart/touchend never call preventDefault, so click still
+       fires normally on iOS after a tap. */
+    buttons.addEventListener("click", (e) => {
+      if (suppressNextClick) {
+        // This click is the browser's automatic follow-up to a long-press
+        // (long-press AC opening Settings, or long-press = arming Magic
+        // Mode). Without this guard it immediately re-fires as a normal
+        // tap — e.g. arming Magic Mode on "=" and then instantly running
+        // calculate(), which reset magicArmed back to false.
+        suppressNextClick = false;
+        return;
+      }
+      const btn = e.target.closest("button");
+      if (!btn) return;
+      const role = btn.dataset.role;
+      const val = btn.dataset.val;
+      if (awaitingEq && role !== "eq") return;
+      if (role === "ac") { clearAll(); return; }
+      if (role === "del") { delChar(); return; }
+      if (role === "eq") { calculate(); return; }
+      if (val != null) { append(val); return; }
+    });
+
+    // Reliable pressed-state visuals on touch devices
+    buttons.querySelectorAll("button").forEach((btn) => {
+      const press = () => btn.classList.add("pressed");
+      const release = () => btn.classList.remove("pressed");
+      btn.addEventListener("touchstart", press, { passive: true });
+      btn.addEventListener("touchend", release, { passive: true });
+      btn.addEventListener("touchcancel", release, { passive: true });
+      btn.addEventListener("mousedown", press);
+      btn.addEventListener("mouseup", release);
+      btn.addEventListener("mouseleave", release);
+    });
+
+    // Long-press AC → open Magic Mode settings sheet
+    const acLongPress = bindLongPress(acBtn, () => {
+      sheet.classList.add("open");
+      haptic(8);
+    }, 650);
+
+    // Long-press Equal → arm magic mode
+    const eqLongPress = bindLongPress(eqBtn, () => {
+      armMagicMode();
+    }, 650);
+
+    // Safety net: a hold timer that's still pending when the app is
+    // backgrounded, loses focus, or the fullscreen state changes should
+    // never be left to fire later at an unintended moment. touchcancel/
+    // touchend/mouseup/mouseleave already clear it during normal use;
+    // this covers the transitions those events don't reliably cover.
+    function cancelPendingLongPresses() {
+      acLongPress.cancel();
+      eqLongPress.cancel();
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) cancelPendingLongPresses();
+    });
+    window.addEventListener("pagehide", cancelPendingLongPresses);
+    window.addEventListener("blur", cancelPendingLongPresses);
+    document.addEventListener("fullscreenchange", cancelPendingLongPresses);
+    document.addEventListener("webkitfullscreenchange", cancelPendingLongPresses);
+
+    // Save magic settings
+    bindTap(saveMagic, () => {
+      const ft = Number(forceTotalInput.value);
+      const sc = Number(spectatorsInput.value);
+      if (!Number.isFinite(ft) || ft === 0 || !Number.isInteger(sc) || sc < 2) {
+        shakeSheet();
+        return;
+      }
+      forceTotal = ft;
+      totalSpectators = sc;
+      sheet.classList.remove("open");
+      haptic(12);
+    });
+
+    function shakeSheet() {
+      document.querySelector(".sheet-card")?.animate(
+        [
+          { transform: "translateX(0)" },
+          { transform: "translateX(-6px)" },
+          { transform: "translateX(6px)" },
+          { transform: "translateX(0)" }
+        ],
+        { duration: 220, easing: "ease-out" }
+      );
+      haptic(20);
+    }
+
+    bindTap(closeSheet, () => sheet.classList.remove("open"));
+    bindTap(cancelMagic, () => sheet.classList.remove("open"));
+
+    document.querySelectorAll(".chip[data-preset]").forEach(c => {
+      bindTap(c, () => {
+        forceTotalInput.value = (
+          Number(forceTotalInput.value || 0) + Number(c.dataset.preset || 0)
+        ).toString();
+        haptic(6);
+      });
+      c.addEventListener("touchstart", () => c.classList.add("pressed"), { passive: true });
+      ["touchend", "touchcancel"].forEach(ev => c.addEventListener(ev, () => c.classList.remove("pressed"), { passive: true }));
+    });
+    document.querySelectorAll(".chip[data-spec]").forEach(c => {
+      bindTap(c, () => {
+        spectatorsInput.value = c.dataset.spec;
+        haptic(6);
+      });
+      c.addEventListener("touchstart", () => c.classList.add("pressed"), { passive: true });
+      ["touchend", "touchcancel"].forEach(ev => c.addEventListener(ev, () => c.classList.remove("pressed"), { passive: true }));
+    });
+
+    /* History */
+    function saveHistory(expr, res) {
+      historyList.push({ expr, res });
+      if (historyList.length > 20) historyList.shift();
+    }
+
+    function showHistory() {
+      historyListEl.innerHTML = "";
+      if (!historyList.length) {
+        historyListEl.innerHTML = `<div class="history-item">No history yet</div>`;
+      } else {
+        historyList.forEach(h => {
+          const item = document.createElement("div");
+          item.className = "history-item";
+          item.innerHTML = `<div class="expr">${h.expr}</div><div class="res">${h.res}</div>`;
+          historyListEl.appendChild(item);
+        });
+      }
+      historySheet.classList.add("open");
+    }
+
+    bindTap(closeHistory, () => { historySheet.classList.remove("open"); });
+
+    // Top-right icon opens History directly (replaces the old √ / π / ⋮ menu)
+    bindTap(historyBtn, showHistory);
+    historyBtn.addEventListener("touchstart", () => historyBtn.classList.add("pressed"), { passive: true });
+    ["touchend", "touchcancel"].forEach(ev => historyBtn.addEventListener(ev, () => historyBtn.classList.remove("pressed"), { passive: true }));
+    historyBtn.addEventListener("mousedown", () => historyBtn.classList.add("pressed"));
+    ["mouseup", "mouseleave"].forEach(ev => historyBtn.addEventListener(ev, () => historyBtn.classList.remove("pressed")));
+
+    /* -------------------------------------------------
+       Fullscreen / Immersive Mode
+       Both entry points — the long-press-anywhere gesture AND the
+       top-left icon — call the exact same handleFullscreenTrigger()
+       function below, so their behavior is always identical.
+
+       PLATFORM LIMITATION (not a bug in this code): iOS Safari and
+       iOS Chrome are both required by Apple to run on the WebKit
+       engine, and WebKit on iOS has never implemented the Fullscreen
+       API (element.requestFullscreen) for arbitrary page content —
+       it only supports it for <video>. This is true across every
+       browser on iOS, not something we can polyfill our way around
+       from JavaScript. We feature-detect this explicitly below and,
+       when unsupported, fall back to the closest native-like
+       approximation the platform allows: hiding Safari/Chrome's own
+       address bar via the scroll trick, plus the apple-mobile-web-app
+       meta tags in <head> which give a fully chromeless window if the
+       user adds this page to their Home Screen (the only way to get
+       *true* fullscreen on iOS for a web page).
+    --------------------------------------------------*/
+    (function setupFullscreen() {
+      const exitBtn = document.getElementById("exitBtn");
+
+      function isInteractiveTarget(target) {
+        return !!target.closest('button, input, .chip, .icon, .sheet, .magic-overlay');
+      }
+
+      function isFullscreenActive() {
+        return !!(document.fullscreenElement || document.webkitFullscreenElement ||
+                  document.msFullscreenElement);
+      }
+
+      // Explicit feature detection: true fullscreen for arbitrary elements
+      // is unsupported by every browser on iOS (see comment block above).
+      function isFullscreenSupported() {
+        const el = document.documentElement;
+        const enabled = document.fullscreenEnabled || document.webkitFullscreenEnabled ||
+                        document.msFullscreenEnabled;
+        const canRequest = el.requestFullscreen || el.webkitRequestFullscreen ||
+                            el.msRequestFullscreen || el.mozRequestFullScreen;
+        return !!(enabled && canRequest);
+      }
+
+      // Best-effort immersive mode for platforms without the Fullscreen API.
+      function applyImmersiveFallback() {
+        window.scrollTo(0, 1);
+        setTimeout(() => window.scrollTo(0, 1), 150);
+        setTimeout(() => window.scrollTo(0, 1), 500);
+      }
+
+      function requestFS() {
+        const el = document.documentElement;
+        const req = el.requestFullscreen || el.webkitRequestFullscreen ||
+                    el.msRequestFullscreen || el.mozRequestFullScreen;
+        try {
+          const result = req.call(el);
+          if (result && typeof result.catch === "function") {
+            result.catch(() => { applyImmersiveFallback(); });
+          }
+        } catch (err) {
+          applyImmersiveFallback();
+        }
+      }
+
+      function exitFS() {
+        if (!isFullscreenActive()) return;
+        const exit = document.exitFullscreen || document.webkitExitFullscreen ||
+                     document.msExitFullscreen || document.mozCancelFullScreen;
+        if (exit) {
+          try { exit.call(document); } catch (err) {}
+        }
+      }
+
+      // Single shared entry point used identically by the long-press
+      // gesture and the top-left icon — guarantees matching behavior.
+      function handleFullscreenTrigger() {
+        haptic(10);
+        if (isFullscreenActive()) { exitFS(); return; }
+        if (isFullscreenSupported()) { requestFS(); } else { applyImmersiveFallback(); }
+      }
+
+      let fsTimer = null;
+      let fsStart = null;
+
+      function fsCancel() { clearTimeout(fsTimer); fsTimer = null; fsStart = null; }
+      function fsStartPress(x, y, target) {
+        if (isInteractiveTarget(target)) return;
+        fsStart = { x, y };
+        clearTimeout(fsTimer);
+        fsTimer = setTimeout(() => { fsTimer = null; handleFullscreenTrigger(); }, 1000);
+      }
+      function fsMove(x, y) {
+        if (!fsStart) return;
+        if (Math.abs(x - fsStart.x) > 10 || Math.abs(y - fsStart.y) > 10) fsCancel();
+      }
+
+      document.addEventListener("touchstart", (e) => {
+        markTouch();
+        const t = e.touches[0];
+        fsStartPress(t.clientX, t.clientY, e.target);
+      }, { passive: true });
+      // Same Chrome-iOS-specific fix as bindLongPress: prevent the OS
+      // gesture recognizers from stealing the touch mid long-press.
+      document.addEventListener("touchmove", (e) => {
+        const t = e.touches[0];
+        fsMove(t.clientX, t.clientY);
+        if (fsTimer !== null && e.cancelable) e.preventDefault();
+      }, { passive: false });
+      ["touchend", "touchcancel"].forEach(ev => document.addEventListener(ev, fsCancel, { passive: true }));
+
+      document.addEventListener("mousedown", (e) => {
+        if (isGhostMouse()) return;
+        fsStartPress(e.clientX, e.clientY, e.target);
+      });
+      document.addEventListener("mousemove", (e) => fsMove(e.clientX, e.clientY));
+      ["mouseup", "mouseleave"].forEach(ev => document.addEventListener(ev, fsCancel));
+
+      // Top-left icon: same handleFullscreenTrigger() as the long-press.
+      if (exitBtn) {
+        bindTap(exitBtn, handleFullscreenTrigger);
+        exitBtn.addEventListener("touchstart", () => exitBtn.classList.add("pressed"), { passive: true });
+        ["touchend", "touchcancel"].forEach(ev => exitBtn.addEventListener(ev, () => exitBtn.classList.remove("pressed"), { passive: true }));
+        exitBtn.addEventListener("mousedown", () => exitBtn.classList.add("pressed"));
+        ["mouseup", "mouseleave"].forEach(ev => exitBtn.addEventListener(ev, () => exitBtn.classList.remove("pressed")));
+      }
+
+      window.addEventListener("load", () => {
+        setTimeout(() => window.scrollTo(0, 1), 200);
+      });
+    })();
+</script>
+</body>
+</html>
